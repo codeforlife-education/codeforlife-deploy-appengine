@@ -172,6 +172,19 @@ SITE_ID = 1
 
 ALLOWED_HOSTS = [".appspot.com", ".codeforlife.education"]
 
+# The Rapid Router frontend service (a Node.js server) sits in front of this
+# app for /rapidrouter/* and /pythonden/*, forwarding requests it doesn't
+# render itself to this app's -dot- URL. It passes the host the browser
+# actually used in X-Forwarded-Host, so trust that header. Otherwise forwarded
+# requests would fail CSRF origin checks and get redirects/absolute URLs built
+# for the wrong host.
+#
+# Note: a client could also send this header directly. That's acceptable here
+# because the host is still validated against ALLOWED_HOSTS, and URLs sent to
+# users don't come from the request host: emails use the Sites framework
+# (SITE_ID) or codeforlife's domain(), which is fixed per environment.
+USE_X_FORWARDED_HOST = True
+
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.postgresql",

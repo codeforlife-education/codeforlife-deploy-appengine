@@ -1,0 +1,47 @@
+name: Deploy Rapid Router Frontend to Staging
+
+on:
+  workflow_dispatch:
+    inputs:
+      frontend-ref:
+        description: "rapid-router frontend release tag (e.g. v1.11.0)"
+        required: true
+
+jobs:
+  deploy:
+    name: Deploy
+    runs-on: ubuntu-22.04
+    environment: staging
+    env:
+      APP_ID: decent-digit-629
+      SERVICE_NAME: staging-rapid-router
+      MODE: staging
+      # The legacy monolith's -dot- URL (see the action's forward-url input).
+      FORWARD_URL: https://staging-dot-decent-digit-629.appspot.com
+      VERSION: ${{ github.run_number }}
+    permissions:
+      id-token: "write"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - id: auth
+        name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          project_id: "decent-digit-629"
+          workload_identity_provider: "projects/354656325390/locations/global/workloadIdentityPools/cfl-pool/providers/cfl-provider"
+          service_account: "github-actions-34@decent-digit-629.iam.gserviceaccount.com"
+
+      - name: Setup gcloud CLI
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Deploy to Google Cloud
+        uses: ./.github/actions/deploy_rr_frontend
+        with:
+          app-id: ${{ env.APP_ID }}
+          service-name: ${{ env.SERVICE_NAME }}
+          mode: ${{ env.MODE }}
+          forward-url: ${{ env.FORWARD_URL }}
+          version: ${{ env.VERSION }}
+          frontend-ref: ${{ github.event.inputs.frontend-ref }}

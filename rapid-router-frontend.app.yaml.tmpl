@@ -1,0 +1,61 @@
+# App Engine configuration for the Rapid Router frontend (a Node.js SPA with
+# server-side rendering). See .github/actions/deploy_rr_frontend/action.yml.
+#
+# In production, dispatch.yaml routes www.codeforlife.education/rapidrouter/*
+# and /pythonden/* to this service. The Node server renders the SPA's own
+# routes and forwards every other request to the legacy monolith at
+# FORWARD_URL, so legacy pages under those prefixes keep working. In dev and
+# staging (whose -dot- hosts bypass dispatch), open this service's own host and
+# it forwards every non-SPA request to the corresponding monolith.
+
+runtime: nodejs22
+instance_class: F2
+service: ${SERVICE_NAME}
+
+# No min_instances: the service scales to zero when idle. The first request
+# after an idle period waits for an instance to start (a deliberate trade-off).
+
+handlers:
+  # The SPA's static files are served by App Engine directly (cached, and no
+  # instance needed). They're all under the SPA's static prefix - see
+  # src/app/static.ts in the frontend repo.
+
+  # Bundled assets have content hashes in their names, so cache them for long.
+  - url: /rapidrouter/_spa/assets
+    static_dir: dist/client/rapidrouter/_spa/assets
+    expiration: 365d
+    secure: always
+
+  # Pyodide's runtime isn't content-hashed. Browsers refuse to load ES modules
+  # or stream-compile wasm without the correct MIME type, so set it explicitly.
+  - url: /rapidrouter/_spa/pyodide/(.*\.mjs)$
+    static_files: dist/client/rapidrouter/_spa/pyodide/\1
+    upload: dist/client/rapidrouter/_spa/pyodide/.*\.mjs$
+    mime_type: text/javascript
+    expiration: 1d
+    secure: always
+  - url: /rapidrouter/_spa/pyodide/(.*\.wasm)$
+    static_files: dist/client/rapidrouter/_spa/pyodide/\1
+    upload: dist/client/rapidrouter/_spa/pyodide/.*\.wasm$
+    mime_type: application/wasm
+    expiration: 1d
+    secure: always
+  - url: /rapidrouter/_spa/pyodide
+    static_dir: dist/client/rapidrouter/_spa/pyodide
+    expiration: 1d
+    secure: always
+
+  - url: /rapidrouter/_spa/blockly
+    static_dir: dist/client/rapidrouter/_spa/blockly
+    expiration: 1d
+    secure: always
+
+  # Everything else goes to the Node server (SSR or forwarding).
+  - url: /.*
+    script: auto
+    secure: always
+
+env_variables:
+  NODE_ENV: "production"
+  MODE: "${MODE}"
+  FORWARD_URL: "${FORWARD_URL}"

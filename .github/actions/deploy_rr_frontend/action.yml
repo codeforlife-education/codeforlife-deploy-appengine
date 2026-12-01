@@ -1,0 +1,142 @@
+name: Deploy Rapid Router frontend to Google Cloud
+description: >
+  Builds the Rapid Router frontend (Node.js SPA) at the given ref and deploys
+  it to its own App Engine service. Assumes gcloud is authenticated.
+inputs:
+  app-id:
+    description: The App Engine app (GCP project) ID.
+    required: true
+  service-name:
+    description: The App Engine service to deploy to, e.g. development-rapid-router.
+    required: true
+  mode:
+    description: The Vite mode to build in (development, staging or production).
+    required: true
+  forward-url:
+    description: >
+      Where the Node server forwards requests the SPA has no route for: the
+      legacy monolith's -dot- URL, e.g. https://dev-dot-decent-digit-629.appspot.com.
+      It must be a -dot- URL, as dispatch rules don't apply to those (a
+      www.codeforlife.education URL would loop back to this service).
+    required: true
+  version:
+    description: The App Engine version to deploy.
+    required: true
+  frontend-ref:
+    description: The branch, tag or SHA of the frontend repo to deploy.
+    required: true
+  workspace-ref:
+    description: The branch, tag or SHA of the workspace repo to build with.
+    required: false
+    default: main
+  node-version:
+    description: The Node.js version to build with (match the app.yaml runtime).
+    required: false
+    default: "22"
+runs:
+  using: composite
+  steps:
+    - name: Checkout frontend
+      uses: actions/checkout@v5
+      with:
+        repository: codeforlife-education/codeforlife-rapid-router-frontend
+        ref: ${{ inputs.frontend-ref }}
+        path: rr-frontend
+        persist-credentials: false
+
+    # The frontend repo's .workspace is a symlink (to the workspace repo when
+    # developing locally). Replace it with a checkout of the workspace repo,
+    # which holds the shared Vite config and build scripts.
+    - name: Remove workspace symlink
+      shell: bash
+      run: if [ -L rr-frontend/.workspace ]; then rm rr-frontend/.workspace; fi
+
+    - name: Checkout workspace
+      uses: actions/checkout@v5
+      with:
+        repository: codeforlife-education/codeforlife-workspace
+        ref: ${{ inputs.workspace-ref }}
+        path: rr-frontend/.workspace
+        submodules: false
+        persist-credentials: false
+
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: ${{ inputs.node-version }}
+
+    - name: Build
+      shell: bash
+      working-directory: rr-frontend
+      run: |
+        # Same as the shared scripts' `setup`: workspace packages, then the app's.
+        (cd .workspace/frontend && yarn install --production=false --frozen-lockfile)
+        yarn install --production=false --frozen-lockfile
+
+        yarn run scripts build --mode="${MODE}"
+      env:
+        MODE: ${{ inputs.mode }}
+
+    # App Engine installs the app's dependencies itself (with yarn, from
+    # yarn.lock). Only upload what the server needs at runtime: the build, the
+    # server entrypoint, and a package.json without devDependencies (one of
+    # which links to .workspace, which isn't uploaded).
+    - name: Assemble deployment
+      shell: bash
+      run: |
+        mkdir rr-frontend-deploy
+        cp -r rr-frontend/dist rr-frontend/server.js rr-frontend/yarn.lock rr-frontend-deploy/
+
+        node -e '
+          const fs = require("fs")
+          const pkg = JSON.parse(fs.readFileSync("rr-frontend/package.json", "utf-8"))
+          const deployPkg = {
+            name: pkg.name,
+            version: pkg.version,
+            private: true,
+            type: pkg.type,
+            engines: { node: `${process.env.NODE_VERSION}.x` },
+            scripts: { start: "node server.js" },
+            dependencies: pkg.dependencies,
+            resolutions: pkg.resolutions,
+          }
+          fs.writeFileSync(
+            "rr-frontend-deploy/package.json",
+            JSON.stringify(deployPkg, null, 2),
+          )
+        '
+
+        # Only substitute our variables: the template's handler regexes use $.
+        envsubst '${SERVICE_NAME} ${MODE} ${FORWARD_URL}' \
+          <rapid-router-frontend.app.yaml.tmpl >rr-frontend-deploy/app.yaml
+      env:
+        NODE_VERSION: ${{ inputs.node-version }}
+        SERVICE_NAME: ${{ inputs.service-name }}
+        MODE: ${{ inputs.mode }}
+        FORWARD_URL: ${{ inputs.forward-url }}
+
+    - name: Deploy
+      shell: bash
+      working-directory: rr-frontend-deploy
+      run: |
+        gcloud app --quiet deploy app.yaml --project ${APP_ID} --version ${VERSION} --no-promote
+
+        VERSION_URL="https://${VERSION}-dot-${SERVICE_NAME}-dot-${APP_ID}.appspot.com"
+
+        # Test the new version before sending traffic to it: the server is up,
+        # an SPA route renders, and a non-SPA route is forwarded to the monolith.
+        curl --fail --silent --show-error --output /dev/null "${VERSION_URL}/health-check"
+        curl --fail --silent --show-error --output /dev/null "${VERSION_URL}/rapidrouter/1/"
+        curl --fail --silent --show-error --output /dev/null "${VERSION_URL}/rapidrouter/"
+
+        # Promote. Not --migrate: that needs warmup requests, which this
+        # service doesn't handle.
+        gcloud app services set-traffic --project ${APP_ID} --splits ${VERSION}=1 ${SERVICE_NAME}
+
+        # Test the service again, now via its default version.
+        curl --fail --silent --show-error --output /dev/null "https://${SERVICE_NAME}-dot-${APP_ID}.appspot.com/health-check"
+      env:
+        APP_ID: ${{ inputs.app-id }}
+        SERVICE_NAME: ${{ inputs.service-name }}
+        VERSION: ${{ inputs.version }}
+        CLOUDSDK_CORE_DISABLE_PROMPTS: "1"
