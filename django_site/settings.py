@@ -267,14 +267,33 @@ COOKIE_MANAGEMENT_ENABLED = True
 
 from codeforlife.settings import GCP_KMS_KEY_URI, ENV
 
-def domain():
-    """Returns the full domain depending on whether it's local, dev, staging or prod."""
+def domains():
+    """
+    Returns the full domains the site is served on, depending on whether it's
+    local, dev, staging or prod.
+
+    In dev and staging, the site is also served on the new Rapid Router
+    frontend's own host, which forwards the requests it has no page for (e.g.
+    level selection) to this app. In prod, both are served on www (see
+    dispatch.yaml).
+    """
     return {
-        "local": "localhost:8000",
-        "development": "https://dev-dot-decent-digit-629.appspot.com",
-        "staging": "https://staging-dot-decent-digit-629.appspot.com",
-        "production": "https://www.codeforlife.education",
+        "local": ("localhost:8000",),
+        "development": (
+            "https://dev-dot-decent-digit-629.appspot.com",
+            "https://development-rapid-router-dot-decent-digit-629.appspot.com",
+        ),
+        "staging": (
+            "https://staging-dot-decent-digit-629.appspot.com",
+            "https://staging-rapid-router-dot-decent-digit-629.appspot.com",
+        ),
+        "production": ("https://www.codeforlife.education",),
     }[ENV]
+
+
+def sources(*paths):
+    """Returns the CSP sources for the given paths on each of the site's domains."""
+    return tuple(f"{domain}{path}" for domain in domains() for path in paths)
 
 
 CSP_DEFAULT_SRC = ("self",)
@@ -317,8 +336,8 @@ CSP_SCRIPT_SRC = (
     "https://www.gstatic.com/recaptcha/",
     "https://use.typekit.net/mrl4ieu.js",
     "https://editor-static.raspberrypi.org/releases/v0.29.1/web-component.js",
-    f"{domain()}/static/portal/",
-    f"{domain()}/static/legacy/",
+    *sources("/static/portal/"),
+    *sources("/static/legacy/"),
 )
 CSP_STYLE_SRC = (
     "'self'",
@@ -328,7 +347,7 @@ CSP_STYLE_SRC = (
     "https://fonts.googleapis.com/",
     "https://code.jquery.com/ui/1.13.1/themes/base/jquery-ui.css",
     "https://cdn.crowdin.com/",
-    f"{domain()}/static/portal/",
+    *sources("/static/portal/"),
 )
 CSP_FRAME_SRC = (
     "https://storage.googleapis.com/",
@@ -338,8 +357,8 @@ CSP_FRAME_SRC = (
     "https://www.recaptcha.net/",
     "https://www.google.com/recaptcha/",
     "https://crowdin.com/",
-    f"{domain()}/static/legacy/img/",
-    f"{domain()}/static/game/image/",
+    *sources("/static/legacy/img/"),
+    *sources("/static/game/image/"),
 )
 CSP_IMG_SRC = (
     "https://storage.googleapis.com/codeforlife-assets/images/",
@@ -349,26 +368,26 @@ CSP_IMG_SRC = (
     "https://crowdin-static.downloads.crowdin.com/",
     "https://www.google-analytics.com/",
     "data:",
-    f"{domain()}/static/portal/img/",
-    f"{domain()}/static/portal/static/portal/img/",
-    f"{domain()}/static/portal/img/",
-    f"{domain()}/favicon.ico",
-    f"{domain()}/img/",
-    f"{domain()}/account/two_factor/qrcode/",
-    f"{domain()}/static/",
-    f"{domain()}/static/game/image/",
-    f"{domain()}/static/game/raphael_image/",
-    f"{domain()}/static/game/js/blockly/media/",
-    f"{domain()}/static/icons/",
+    *sources("/static/portal/img/"),
+    *sources("/static/portal/static/portal/img/"),
+    *sources("/static/portal/img/"),
+    *sources("/favicon.ico"),
+    *sources("/img/"),
+    *sources("/account/two_factor/qrcode/"),
+    *sources("/static/"),
+    *sources("/static/game/image/"),
+    *sources("/static/game/raphael_image/"),
+    *sources("/static/game/js/blockly/media/"),
+    *sources("/static/icons/"),
 )
-CSP_OBJECT_SRC = (f"{domain()}/static/legacy/img/", f"{domain()}/static/game/image/")
+CSP_OBJECT_SRC = sources("/static/legacy/img/", "/static/game/image/")
 CSP_MEDIA_SRC = (
     "https://files.gitbook.com/v0/b/gitbook-x-prod.appspot.com/",
-    f"{domain()}/static/game/sound/",
-    f"{domain()}/static/game/js/blockly/media/",
-    f"{domain()}/static/portal/video/",
+    *sources("/static/game/sound/"),
+    *sources("/static/game/js/blockly/media/"),
+    *sources("/static/portal/video/"),
 )
-CSP_MANIFEST_SRC = (f"{domain()}/static/manifest.json",)
+CSP_MANIFEST_SRC = sources("/static/manifest.json")
 
 CONSTANCE_BACKEND = "constance.backends.database.DatabaseBackend"
 CONSTANCE_CONFIG = {
