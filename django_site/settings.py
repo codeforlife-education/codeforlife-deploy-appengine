@@ -379,6 +379,7 @@ CSP_IMG_SRC = (
     *sources("/static/game/raphael_image/"),
     *sources("/static/game/js/blockly/media/"),
     *sources("/static/icons/"),
+    *sources("/rapidrouter/_spa/assets/"),
 )
 CSP_OBJECT_SRC = sources("/static/legacy/img/", "/static/game/image/")
 CSP_MEDIA_SRC = (
