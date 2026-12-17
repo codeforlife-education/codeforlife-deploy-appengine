@@ -135,6 +135,7 @@ runs:
         envsubst <app.yaml.tmpl >app.yaml
 
         ./manage.py migrate --no-input
+        # ./manage.py convert_level_tilemaps --dry-run --samples 3
 
         gcloud app --quiet deploy app.yaml --project ${APP_ID} --version ${VERSION} --no-promote --no-cache
 
